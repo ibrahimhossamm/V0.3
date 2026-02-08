@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>نظام التحميل الميداني – V2</title>
+
+<style>
+body {
+    font-family: Tahoma, Arial;
+    margin: 0;
+    background: #f2f2f2;
+    direction: rtl;
+}
+
+header {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    background: #0d47a1;
+    color: #fff;
+    padding: 12px;
+    text-align: center;
+    z-index: 1000;
+}
+
+.main {
+    padding: 70px 10px 90px;
+}
+
+.card {
+    background: #fff;
+    padding: 10px;
+    margin-bottom: 10px;
+    border-radius: 6px;
+}
+
+button {
+    padding: 10px;
+    margin: 3px;
+    font-size: 14px;
+}
+
+input {
+    width: 100%;
+    padding: 6px;
+    font-size: 16px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+}
+
+th, td {
+    border: 1px solid #ccc;
+    padding: 5px;
+    text-align: center;
+}
+
+.footer {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: #fff;
+    border-top: 1px solid #ccc;
+    padding: 8px;
+    text-align: center;
+}
+
+.small {
+    font-size: 12px;
+    color: #555;
+}
+</style>
+</head>
+
+<body>
+
+<header id="header"></header>
+<div class="main" id="app"></div>
+<div class="footer" id="footer"></div>
+
+<script>
+let page = "home";
+let sessions = [];
+let current = null;
+
+/* ===== أدوات ===== */
+
+function generateLoadCode() {
+    const d = new Date();
+    return "L-" + d.getHours().toString().padStart(2,"0")
+           + d.getMinutes().toString().padStart(2,"0");
+}
+
+function formatTime(t) {
+    if (!t) return "-";
+    return t.getHours().toString().padStart(2,"0") + ":" +
+           t.getMinutes().toString().padStart(2,"0");
+}
+
+function normalizeNumber(value) {
+    const map = { "٠":"0","١":"1","٢":"2","٣":"3","٤":"4","٥":"5","٦":"6","٧":"7","٨":"8","٩":"9" };
+    return value.replace(/[٠-٩]/g, d => map[d]);
+}
+
+/* ===== Render ===== */
+
+function render() {
+    const app = document.getElementById("app");
+    const header = document.getElementById("header");
+    const footer = document.getElementById("footer");
+
+    app.innerHTML = "";
+    footer.innerHTML = "";
+
+    if (page === "home") {
+        header.innerText = "جلسات التحميل";
+
+        app.innerHTML += `
+            <div class="card">
+                <button onclick="addSession()">➕ إنشاء جلسة تحميل</button>
+            </div>
+        `;
+
+        sessions.forEach((s, i) => {
+            app.innerHTML += `
+                <div class="card">
+                    <b>🚚 السائق:</b> ${s.driver}<br>
+                    <b>🆔 الرمز:</b> ${s.loadCode}<br>
+                    <span class="small">الحالة: ${s.status}</span><br><br>
+                    <button onclick="openLoad(${i})">تحميل فعلي</button>
+                    <button onclick="openReturn(${i})">جرد راجع</button>
+                </div>
+            `;
+        });
+    }
+
+    if (page === "load") {
+        const s = sessions[current];
+        header.innerText = `🚚 ${s.driver} | 🆔 ${s.loadCode} | ⏱️ ${formatTime(s.loadStart)}`;
+
+        renderLoadTable();
+
+        footer.innerHTML = `
+            <button onclick="addLoadItem()">➕ إضافة صنف</button>
+            <button onclick="finishLoad()">💾 حفظ</button>
+            <button onclick="openReturn(current)">📦 جرد راجع</button>
+            <button onclick="goHome()">⬅️ رجوع</button>
+        `;
+    }
+
+    if (page === "return") {
+        const s = sessions[current];
+        header.innerText = `📦 جرد راجع | 🚚 ${s.driver}`;
+
+        renderReturnTable();
+
+        footer.innerHTML = `
+            <button onclick="addReturnItem()">➕ صنف راجع</button>
+            <button onclick="evaluateRoute()">📊 تقييم المسار</button>
+            <button onclick="goHome()">⬅️ رجوع</button>
+        `;
+    }
+}
+
+/* ===== التحميل ===== */
+
+function renderLoadTable() {
+    const app = document.getElementById("app");
+    let html = `
+    <table>
+        <tr>
+            <th>الصنف</th>
+            <th>الكمية</th>
+            <th>% مساحة</th>
+        </tr>
+    `;
+
+    sessions[current].loaded.forEach((p, i) => {
+        html += `
+        <tr>
+            <td><input value="${p.name}" oninput="updateLoadItem(${i},'name',this.value)"></td>
+            <td><input value="${p.qty}" oninput="updateLoadItem(${i},'qty',this.value)"></td>
+            <td><input value="${p.percent}" oninput="updateLoadItem(${i},'percent',this.value)"></td>
+        </tr>`;
+    });
+
+    html += "</table>";
+    app.innerHTML = html;
+}
+
+function updateLoadItem(i, field, value) {
+    sessions[current].loaded[i][field] = normalizeNumber(value);
+}
+
+function addLoadItem() {
+    sessions[current].loaded.push({ name:"", qty:"", percent:"" });
+    render();
+}
+
+function finishLoad() {
+    sessions[current].loadEnd = new Date();
+    sessions[current].status = "LOADED";
+    alert("تم حفظ التحميل");
+}
+
+/* ===== الجرد ===== */
+
+function renderReturnTable() {
+    const app = document.getElementById("app");
+    let html = `
+    <table>
+        <tr>
+            <th>الصنف</th>
+            <th>الكمية</th>
+            <th>ملاحظة</th>
+        </tr>
+    `;
+
+    sessions[current].returned.forEach((p,i)=>{
+        html += `
+        <tr>
+            <td><input value="${p.name}" oninput="updateReturnItem(${i},'name',this.value)"></td>
+            <td><input value="${p.qty}" oninput="updateReturnItem(${i},'qty',this.value)"></td>
+            <td><input value="${p.note}" oninput="updateReturnItem(${i},'note',this.value)"></td>
+        </tr>`;
+    });
+
+    html += "</table>";
+    app.innerHTML = html;
+}
+
+function updateReturnItem(i, field, value) {
+    sessions[current].returned[i][field] = normalizeNumber(value);
+}
+
+function addReturnItem() {
+    sessions[current].returned.push({ name:"", qty:"", note:"" });
+    render();
+}
+
+/* ===== تقييم ===== */
+
+function evaluateRoute() {
+    sessions[current].status = "EVALUATED";
+    alert("تم تقييم المسار (مبدئي)");
+}
+
+/* ===== جلسات ===== */
+
+function addSession() {
+    const driver = prompt("اسم السائق:");
+    if (!driver) return;
+
+    sessions.push({
+        driver,
+        loadCode: generateLoadCode(),
+        loadStart: new Date(),
+        loadEnd: null,
+        status: "LOADING",
+        loaded: [{name:"", qty:"", percent:""}],
+        returned: []
+    });
+    render();
+}
+
+function openLoad(i){ current=i; page="load"; render(); }
+function openReturn(i){ current=i; page="return"; render(); }
+function goHome(){ page="home"; render(); }
+
+render();
+</script>
+
+</body>
+</html>
